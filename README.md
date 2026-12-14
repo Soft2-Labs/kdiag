@@ -1,6 +1,6 @@
 # kdiag
 
-[![npm version](https://img.shields.io/npm/v/kdiag)](https://www.npmjs.com/package/kdiag)
+[![npm version](https://img.shields.io/npm/v/@soft2labs/kdiag)](https://www.npmjs.com/package/@soft2labs/kdiag)
 [![CI](https://github.com/Soft2-Labs/kdiag/actions/workflows/ci.yml/badge.svg)](https://github.com/Soft2-Labs/kdiag/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
@@ -63,7 +63,7 @@ kubectl kdiag <pod>
 With npm (Node.js 22 or later):
 
 ```sh
-npm install -g kdiag
+npm install -g @soft2labs/kdiag
 ```
 
 On Debian and Ubuntu:

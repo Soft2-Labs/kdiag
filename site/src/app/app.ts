@@ -30,7 +30,7 @@ export class App {
       note: 'kubectl plugin · Linux, macOS, Windows',
       command: ['kubectl krew index add soft2 https://github.com/Soft2-Labs/krew-index.git', 'kubectl krew install soft2/kdiag'].join('\n'),
     },
-    { id: 'npm', label: 'npm', note: 'Needs Node.js 22 or newer', command: 'npm install -g kdiag' },
+    { id: 'npm', label: 'npm', note: 'Needs Node.js 22 or newer', command: 'npm install -g @soft2labs/kdiag' },
     {
       id: 'apt',
       label: 'apt',
