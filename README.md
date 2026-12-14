@@ -1,39 +1,53 @@
 # kdiag
 
+[![npm version](https://img.shields.io/npm/v/kdiag)](https://www.npmjs.com/package/kdiag)
+[![CI](https://github.com/Soft2-Labs/kdiag/actions/workflows/ci.yml/badge.svg)](https://github.com/Soft2-Labs/kdiag/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
 **Network diagnostics from inside a Kubernetes pod.** Point kdiag at a pod and it shows what that pod
 can reach: the Services of its namespace, the cluster's DNS and API, Services in other namespaces, and
 the internet. It also gives you a command line in the pod's own network, with curl, dig, nc, ping and
 wget at hand.
 
+![kdiag checking a pod's connectivity, then running wget, nc, dig and ping from inside it](docs/kdiag-demo.gif)
+
 kdiag is part of [k2ools](https://soft2.ai), the Soft2Labs Kubernetes tools, with
 [unklog](https://github.com/Soft2-Labs/unklog).
 
 ```
-╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
-│  kdiag  › kdiag-demo/client · ephemeral container kdiag-js2rf · ctx prod                         │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ inside the namespace  8 ok · 3 failing                                                           │
-│  ✖ cache → redis.internal.invalid  no address for the name                                       │
-│  ✖ db:5432                         10.108.173.18:5432 connection refused (nothing listens, or no │
-│  ✔ web:80                          10.109.4.188:80 open <10ms                                    │
-│ outside the namespace                                                                            │
-│  ✔ cluster DNS server              10.96.0.10 answers 10ms                                       │
-│  ✔ DNS kubernetes.default          10.96.0.1 20ms                                                │
-│  ✔ Kubernetes API                  HTTP 200 10ms                                                 │
-│  ✔ monitoring/prometheus:9090      10.96.14.2:9090 open <10ms                                    │
-│ internet                                                                                         │
-│  ✖ DNS example.com                 DNS server failed (SERVFAIL)                                  │
-│  ✔ ping 1.1.1.1                    reply in 4.71ms                                               │
-│  ✔ TCP 1.1.1.1:443                 1.1.1.1:443 open <10ms                                        │
-│  ✔ HTTPS example.com               HTTP 200 80ms                                                 │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
-┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ $ wget -qO- http://web                                                                           │
-│ ok                                                                                               │
-│ client/kdiag-js2rf $ dig +short db█                                                              │
-└──────────────────────────────────────────────────────────────────────────────────────────────────┘
- enter run  ↑ ↓ history  pgup pgdn scroll  tab checks  ctrl+r run checks again  ctrl+c quit
+╭────────────────────────────────────────────────────────────────────────────────────────╮
+│  kdiag  › kdiag-demo/client · ephemeral container kdiag-mtvhs · ctx unklog-test        │
+╰────────────────────────────────────────────────────────────────────────────────────────╯
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ inside the namespace  9 ok · 2 failing                                                 │
+│  ✖ cache                    redis.internal.invalid: no address for the name            │
+│  ✖ db:5432                  10.108.173.18:5432 refused: no endpoint or listener        │
+│  ✔ web:80                   10.109.4.188:80 open 10ms                                  │
+│ outside the namespace                                                                  │
+│  ✔ cluster DNS server       10.96.0.10 answers 20ms                                    │
+│  ✔ DNS kubernetes.default   10.96.0.1 20ms                                             │
+│  ✔ Kubernetes API           HTTP 200 40ms                                              │
+│  ✔ kube-system/kube-dns:53  10.96.0.10:53 open <10ms                                   │
+│ internet                                                                               │
+│  ✔ DNS example.com          172.66.147.243 104.20.23.154 20ms                          │
+│  ✔ ping 1.1.1.1             reply in 2.91ms                                            │
+│  ✔ TCP 1.1.1.1:443          1.1.1.1:443 open 10ms                                      │
+│  ✔ HTTPS example.com        HTTP 200 70ms                                              │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ kdiag uses ghcr.io/soft2-labs/kdiag:0.1.0                                              │
+│ adding ephemeral container kdiag-mtvhs to pod client                                   │
+│ starting the diagnostics container (ContainerCreating)                                 │
+│ ready: ephemeral container kdiag-mtvhs in pod client                                   │
+│ type a command (curl, dig, nc, ping, wget, …) and press enter; ctrl+c stops it         │
+│ $ wget -qO- http://web                                                                 │
+│ ok                                                                                     │
+│ $ nc -zv db 5432                                                                       │
+│ nc: connect to db (10.108.173.18) port 5432 (tcp) failed: Connection refused           │
+│ exit 1                                                                                 │
+│ client/kdiag-mtvhs $                                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+ enter run  ↑ ↓ history  pgup pgdn scroll  tab checks  ctrl+r check again  ctrl+c quit
 ```
 
 ## Install
@@ -99,8 +113,8 @@ requires. Everything works except ping, which needs the `NET_RAW` capability.
 | outside the namespace | the pod's DNS server, `kubernetes.default`, the Kubernetes API, and one Service in each of up to three other namespaces |
 | internet | DNS for example.com, ping 1.1.1.1, TCP to 1.1.1.1:443 (without DNS), HTTPS to example.com |
 
-Each check says why it fails, for example *connection refused (nothing listens, or no ready endpoints)*,
-*no answer in 3s (dropped: NetworkPolicy, firewall or no route)* or *DNS server failed (SERVFAIL)*.
+Each check says why it fails, for example *refused: no endpoint or listener*,
+*no answer in 3s: dropped (NetworkPolicy, firewall?)* or *DNS server failed (SERVFAIL)*.
 
 Add your own in `~/.config/kdiag/checks/*.yaml`, or in a directory passed with `--checks`:
 
@@ -128,7 +142,7 @@ kdiag-check ping <host>                ICMP echo
 
 | Key | |
 | --- | --- |
-| `enter` | run the command typed (it runs with `sh -c`, without a terminal) |
+| `enter` | run the command typed, with `sh -c` in a terminal, so output streams as it comes |
 | `↑` `↓` | command history; in the checks panel, choose a check |
 | `pgup` `pgdn` | scroll the output |
 | `tab` | switch between the terminal and the checks panel; `enter` on a check puts its command in the terminal to edit |
