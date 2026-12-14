@@ -15,7 +15,7 @@ test('builtinChecks: one TCP check per Service port, then cluster and internet',
   assert.deepEqual(ns.map((c) => [c.name, c.run]), [
     ['db:5432', 'kdiag-check tcp db 5432'],
     ['dns', 'kdiag-check dns dns'],
-    ['ext → api.example.org', 'kdiag-check dns ext'],
+    ['ext', 'kdiag-check dns ext'],
     ['web:80', 'kdiag-check tcp web 80'],
     ['web:443', 'kdiag-check tcp web 443'],
   ]);

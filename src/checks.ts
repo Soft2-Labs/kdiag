@@ -50,7 +50,7 @@ export function builtinChecks(namespace: string, services: V1Service[], others: 
   const local = [...services].sort((a, b) => a.metadata!.name!.localeCompare(b.metadata!.name!));
   for (const svc of local) {
     const name = svc.metadata!.name!;
-    if (svc.spec?.type === 'ExternalName') add('namespace', `${name} → ${svc.spec.externalName}`, `kdiag-check dns ${name}`);
+    if (svc.spec?.type === 'ExternalName') add('namespace', name, `kdiag-check dns ${name}`);
     else if (!tcpPorts(svc).length) add('namespace', name, `kdiag-check dns ${name}`);
     for (const port of svc.spec?.type === 'ExternalName' ? [] : tcpPorts(svc)) {
       add('namespace', `${name}:${port.port}`, `kdiag-check tcp ${name} ${port.port}`);

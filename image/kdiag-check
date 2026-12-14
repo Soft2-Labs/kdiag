@@ -25,6 +25,9 @@ resolve() {
   out=$(dig +search +time="$t" +tries=1 "$1" A 2>&1)
   ips=$(echo "$out" | awk '$4 == "A" { print $5 }')
   if [ -n "$ips" ]; then echo "$ips"; return 0; fi
+  # An alias (CNAME, e.g. an ExternalName Service) that leads nowhere: say where it points.
+  alias=$(echo "$out" | awk '$4 == "CNAME" { name = $5 } END { sub(/\.$/, "", name); print name }')
+  [ -n "$alias" ] && printf '%s: ' "$alias" >&2
   case $out in
     *NXDOMAIN*) echo "name doesn't exist (NXDOMAIN)" >&2 ;;
     *"timed out"* | *"no servers could be reached"*) echo "no answer from the DNS server in ${t}s" >&2 ;;
@@ -47,8 +50,8 @@ tcp() {
     exit 0
   fi
   case $err in
-    *refused*) echo "$ip:$port connection refused (nothing listens, or no ready endpoints)" ;;
-    *"timed out"* | *"in progress"* | "") echo "$ip:$port no answer in ${t}s (dropped: NetworkPolicy, firewall or no route)" ;;
+    *refused*) echo "$ip:$port refused: no endpoint or listener" ;;
+    *"timed out"* | *"in progress"* | "") echo "$ip:$port no answer in ${t}s: dropped (NetworkPolicy, firewall?)" ;;
     *unreachable*) echo "$ip:$port unreachable (no route)" ;;
     *) echo "$ip:$port $(echo "$err" | sed 's/^nc: //' | tail -1)" ;;
   esac
