@@ -1,4 +1,4 @@
-import { Writable } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { Exec, type V1EphemeralContainer, type V1Pod, type V1SecurityContext, type V1Status } from '@kubernetes/client-node';
 import { type Kube, type Target, errorMessage, podHealthy } from 'k2ools-commons';
 
@@ -108,7 +108,7 @@ export class Session {
     let pod = name;
     let container = 'kdiag';
     if (mode.kind === 'ephemeral') {
-      progress(`finding a pod of ${mode.target.kind} ${mode.target.name}`);
+      if (mode.target.kind !== 'pod') progress(`finding a pod of ${mode.target.kind} ${mode.target.name}`);
       pod = await resolvePod(kube, mode.target);
       container = name;
     }
@@ -165,10 +165,12 @@ export class Session {
   /**
    * Run a shell command in the container, passing its output to `output` as it arrives.
    * Resolves with the exit code; aborting `signal` interrupts the command.
+   * With `tty`, the command gets a terminal, so programs like ping stream their output instead of
+   * buffering it, and an interrupt is a ^C; its errors then arrive on the "out" stream.
    */
-  run(command: string, output?: Output, signal?: AbortSignal): Promise<number> {
+  run(command: string, output?: Output, signal?: AbortSignal, { tty = false } = {}): Promise<number> {
     const id = Math.random().toString(36).slice(2, 10);
-    // Record the shell's pid so the command can be interrupted from another exec.
+    // Record the shell's pid so the command can also be interrupted from another exec.
     const script = `echo $$ > /tmp/kdiag-${id}.pid; exec sh -c "$0"`;
     const sink = (stream: 'out' | 'err') =>
       new Writable({
@@ -177,19 +179,27 @@ export class Session {
           done();
         },
       });
+    const stdin = tty ? new PassThrough() : null;
     return new Promise<number>((resolve, reject) => {
       let code: number | undefined;
       new Exec(this.kube.kc)
-        .exec(this.namespace, this.pod, this.container, ['sh', '-c', script, command], sink('out'), sink('err'), null, false, (status) => {
+        .exec(this.namespace, this.pod, this.container, ['sh', '-c', script, command], sink('out'), sink('err'), stdin, tty, (status) => {
           code = exitCode(status);
           if (code === -1 && status.message) output?.(`${status.message}\n`, 'err');
         })
         .then((ws) => {
-          ws.on('close', () => resolve(code ?? (signal?.aborted ? 130 : -1)));
+          ws.on('close', () => {
+            stdin?.end();
+            resolve(code ?? (signal?.aborted ? 130 : -1));
+          });
           signal?.addEventListener('abort', () => {
-            const pid = `$(cat /tmp/kdiag-${id}.pid)`;
-            void this.run(`pkill -INT -P ${pid}; kill -INT ${pid}`).catch(() => {});
-            setTimeout(() => ws.close(), 2000).unref();
+            stdin?.write('\x03');
+            // Without a terminal, or if ^C is ignored: interrupt the process, then give up on it.
+            setTimeout(() => {
+              const pid = `$(cat /tmp/kdiag-${id}.pid)`;
+              void this.run(`pkill -INT -P ${pid}; kill -INT ${pid}`).catch(() => {});
+            }, tty ? 1500 : 0).unref();
+            setTimeout(() => ws.close(), 3000).unref();
           });
         })
         .catch(reject);

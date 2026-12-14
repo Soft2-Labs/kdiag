@@ -65,7 +65,7 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
         setSession(s);
         const where = s.kind === 'ephemeral' ? `ephemeral container ${s.container} in pod ${s.pod}` : `pod ${s.pod}`;
         out.add(`ready: ${where}${s.restricted ? ' (restricted Pod Security: no ping)' : ''}`, 'note');
-        out.add('type a command (curl, dig, nc, ping, wget, nslookup, …) and press enter; it runs without a terminal', 'note');
+        out.add('type a command (curl, dig, nc, ping, wget, …) and press enter; ctrl+c stops it', 'note');
         const [local, others] = await Promise.all([
           kube.core.listNamespacedService({ namespace }).then((l) => l.items, () => []),
           kube.core.listServiceForAllNamespaces().then((l) => l.items, () => []),
@@ -107,13 +107,17 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
     const abort = new AbortController();
     setRunning(abort);
     try {
-      const code = await session.run(command, (text, stream) => {
-        out.chunk(text, stream);
-        redraw();
-      }, abort.signal);
+      const code = await session.run(
+        command,
+        (text, stream) => {
+          out.chunk(text, stream);
+          redraw();
+        },
+        abort.signal,
+        { tty: true },
+      );
       out.flush();
-      if (abort.signal.aborted) out.add('^C', 'note');
-      else if (code !== 0) out.add(`exit ${code}`, 'fail');
+      if (code !== 0 && !abort.signal.aborted) out.add(`exit ${code}`, 'fail');
     } catch (err) {
       out.flush();
       out.add(errorMessage(err), 'fail');
@@ -181,8 +185,8 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
 
   const hints: Hint[] =
     focus === 'checks'
-      ? [['↑ ↓', 'select'], ['enter', 'edit in terminal'], ['r', 'run checks again'], ['tab', 'terminal'], ['q', 'quit']]
-      : [['enter', 'run'], ['↑ ↓', 'history'], ['pgup pgdn', 'scroll'], ['tab', 'checks'], ['ctrl+r', 'run checks again'], ['ctrl+c', running ? 'stop command' : 'quit']];
+      ? [['↑ ↓', 'select'], ['enter', 'edit in terminal'], ['r', 'check again'], ['tab', 'terminal'], ['q', 'quit']]
+      : [['enter', 'run'], ['↑ ↓', 'history'], ['pgup pgdn', 'scroll'], ['tab', 'checks'], ['ctrl+r', 'check again'], ['ctrl+c', running ? 'stop command' : 'quit']];
 
   return (
     <Box flexDirection="column" height={rows}>

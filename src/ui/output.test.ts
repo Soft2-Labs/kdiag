@@ -17,3 +17,9 @@ test('checkRows groups checks under headings, and says when a namespace has no S
   const rows = checkRows([{ id: 'internet:x', group: 'internet', name: 'x', run: 'r' }], {});
   assert.deepEqual(rows.map((r) => (r.kind === 'group' ? r.title : r.check.name)), ['inside the namespace', 'no Services', 'internet', 'x']);
 });
+
+test('terminal output: escape sequences dropped, carriage returns overwrite', () => {
+  const out = new OutputBuffer();
+  out.chunk('\x1b[1;32mok\x1b[0m\r\n 10%\r 55%\r100%\r\n^C\r\n', 'out');
+  assert.deepEqual(out.lines.map((l) => l.text), ['ok', '100%', '^C']);
+});
