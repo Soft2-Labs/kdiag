@@ -1,0 +1,32 @@
+# .deb and .rpm package definition, used by packaging/build.sh.
+name: kdiag
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: Soft2 Labs <dev@soft2.ai>
+vendor: Soft2 Labs
+homepage: https://github.com/Soft2-Labs/kdiag
+license: Apache-2.0
+description: |
+  Network diagnostics from inside a Kubernetes pod.
+  Checks what a pod can reach inside its namespace, across the cluster and
+  on the internet, and runs curl, dig, nc and ping from the pod's network.
+  Includes its own Node.js runtime.
+
+contents:
+  - src: build/kdiag.mjs
+    dst: /usr/lib/kdiag/kdiag.mjs
+  - src: build/node/node # this architecture's Node.js, staged by build.sh
+    dst: /usr/lib/kdiag/node
+    file_info: { mode: 0755 }
+  - src: packaging/kdiag.sh
+    dst: /usr/bin/kdiag
+    file_info: { mode: 0755 }
+  - src: LICENSE
+    dst: /usr/share/licenses/kdiag/LICENSE
+
+rpm:
+  signature:
+    key_file: ${RPM_SIGNING_KEY}

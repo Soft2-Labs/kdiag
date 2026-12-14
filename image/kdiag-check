@@ -1,0 +1,96 @@
+#!/bin/sh
+# kdiag-check: one connectivity check, with one line of result.
+# Exit status: 0 works, 1 fails, 2 can't tell (e.g. ping isn't permitted).
+#
+#   kdiag-check dns <name>                 resolve a name, with the pod's DNS search domains
+#   kdiag-check resolver                   the pod's DNS server (from /etc/resolv.conf) answers
+#   kdiag-check tcp <host> <port>          open a TCP connection
+#   kdiag-check http [curl options] <url>  any HTTP answer counts; shows the status
+#   kdiag-check ping <host>                ICMP echo
+#
+# KDIAG_TIMEOUT: seconds to wait for an answer (default 3).
+t=${KDIAG_TIMEOUT:-3}
+# Checks run in parallel: each keeps its error messages in a file of its own.
+err_file=/tmp/kdiag-err.$$
+trap 'rm -f "$err_file"' EXIT
+
+now() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; } # milliseconds, in steps of 10
+took() { ms=$(($(now) - $1)); [ "$ms" -gt 0 ] && echo "${ms}ms" || echo "<10ms"; }
+is_ip() { echo "$1" | grep -Eq '^[0-9.]+$|:'; }
+
+# The addresses a name resolves to, one per line; empty and a reason on stderr when it doesn't.
+# /etc/hosts first (e.g. localhost), then DNS with the pod's search domains.
+resolve() {
+  awk -v name="$1" '!/^#/ && $1 !~ /:/ { for (i = 2; i <= NF; i++) if ($i == name) { print $1; found = 1; exit } } END { exit !found }' /etc/hosts && return 0
+  out=$(dig +search +time="$t" +tries=1 "$1" A 2>&1)
+  ips=$(echo "$out" | awk '$4 == "A" { print $5 }')
+  if [ -n "$ips" ]; then echo "$ips"; return 0; fi
+  case $out in
+    *NXDOMAIN*) echo "name doesn't exist (NXDOMAIN)" >&2 ;;
+    *"timed out"* | *"no servers could be reached"*) echo "no answer from the DNS server in ${t}s" >&2 ;;
+    *SERVFAIL*) echo "DNS server failed (SERVFAIL)" >&2 ;;
+    *REFUSED*) echo "DNS server refused the query" >&2 ;;
+    *) echo "no address for the name" >&2 ;;
+  esac
+  return 1
+}
+
+tcp() {
+  host=$1 port=$2 ip=$1
+  if ! is_ip "$host"; then
+    ip=$(resolve "$host" 2>"$err_file") || { echo "DNS: $(cat "$err_file")"; exit 1; }
+    ip=$(echo "$ip" | head -1)
+  fi
+  start=$(now)
+  if err=$(nc -v -z -w "$t" "$ip" "$port" 2>&1); then
+    echo "$ip:$port open $(took "$start")"
+    exit 0
+  fi
+  case $err in
+    *refused*) echo "$ip:$port connection refused (nothing listens, or no ready endpoints)" ;;
+    *"timed out"* | *"in progress"* | "") echo "$ip:$port no answer in ${t}s (dropped: NetworkPolicy, firewall or no route)" ;;
+    *unreachable*) echo "$ip:$port unreachable (no route)" ;;
+    *) echo "$ip:$port $(echo "$err" | sed 's/^nc: //' | tail -1)" ;;
+  esac
+  exit 1
+}
+
+case $1 in
+  dns)
+    start=$(now)
+    ips=$(resolve "$2" 2>"$err_file") || { cat "$err_file"; exit 1; }
+    echo "$(echo "$ips" | head -3 | paste -sd ' ') $(took "$start")"
+    ;;
+  resolver)
+    ns=$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)
+    [ -n "$ns" ] || { echo "no nameserver in /etc/resolv.conf"; exit 1; }
+    start=$(now)
+    out=$(dig @"$ns" +time="$t" +tries=1 kubernetes.default.svc.cluster.local 2>&1)
+    case $out in
+      *"status: NOERROR"* | *"status: NXDOMAIN"*) echo "$ns answers $(took "$start")" ;;
+      *) echo "$ns: no answer in ${t}s"; exit 1 ;;
+    esac
+    ;;
+  tcp) tcp "$2" "$3" ;;
+  http)
+    shift
+    start=$(now)
+    code=$(curl -sS -o /dev/null -m $((t * 2)) -w '%{http_code}' "$@" 2>"$err_file")
+    if [ "${code:-000}" != 000 ]; then echo "HTTP $code $(took "$start")"; exit 0; fi
+    sed 's/^curl: ([0-9]*) //' "$err_file" | tail -1
+    exit 1
+    ;;
+  ping)
+    out=$(ping -c 1 -W "$t" "$2" 2>&1)
+    case $out in
+      *"time="*) echo "reply in $(echo "$out" | sed -n 's/.*time=\([0-9.]*\) *ms.*/\1/p' | head -1)ms" ;;
+      *"not permitted"* | *"ermission denied"*) echo "ping isn't permitted here (no NET_RAW capability)"; exit 2 ;;
+      *"bad address"* | *"Name does not resolve"* | *"unknown host"*) echo "DNS: can't resolve $2"; exit 1 ;;
+      *) echo "no reply in ${t}s (ICMP may be blocked)"; exit 1 ;;
+    esac
+    ;;
+  *)
+    sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+    exit 2
+    ;;
+esac

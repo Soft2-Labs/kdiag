@@ -1,0 +1,54 @@
+{
+  "name": "kdiag",
+  "version": "0.0.0",
+  "description": "Network diagnostics for Kubernetes pods: what a pod can reach inside its namespace, across the cluster and on the internet, with curl, dig, nc and ping at hand.",
+  "keywords": [
+    "kubernetes",
+    "k8s",
+    "network",
+    "dns",
+    "connectivity",
+    "debug",
+    "tui",
+    "cli",
+    "ink"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Soft2-Labs/kdiag.git"
+  },
+  "homepage": "https://kdiag.soft2.ai",
+  "bugs": {
+    "url": "https://github.com/Soft2-Labs/kdiag/issues"
+  },
+  "type": "module",
+  "bin": {
+    "kdiag": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "start": "node dist/cli.js",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "dependencies": {
+    "@kubernetes/client-node": "^2.0.2",
+    "ink": "^8.0.0",
+    "k2ools-commons": "^0.1.0",
+    "react": "^19.3.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "typescript": "^7.0.2"
+  }
+}

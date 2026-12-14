@@ -1,0 +1,337 @@
+# build → test → scan → release → publish (npm) + image (ghcr.io) + executables + Linux packages (.deb/.rpm, apt and rpm repositories)
+#
+# Every push and pull request is built, tested and scanned, and its commit messages are checked
+# against Conventional Commits. On main, release-please keeps a release pull request up to date;
+# merging it tags the version, creates the GitHub release, publishes the package to npm, pushes the
+# diagnostics image ghcr.io/soft2-labs/kdiag:<version> (amd64, arm64; kdiag runs the image of its own version), attaches
+# standalone executables (Linux, macOS, Windows) and .deb and .rpm packages to the release, writes
+# the plugin manifest for the new version to the Soft2-Labs/krew-index custom Krew index
+# (scripts/krew.ts), and updates the web page and the apt and rpm repositories on GitHub Pages.
+#
+# The repositories are signed with the GPG key in the GPG_PRIVATE_KEY and GPG_PASSPHRASE secrets;
+# without them, the packages are still built and attached to the release (rpm files unsigned).
+#
+# The Krew index is updated with the KREW_INDEX_TOKEN secret: a fine-grained token with
+# Contents read and write on Soft2-Labs/krew-index (the organization doesn't allow deploy keys).
+# Without it, the krew job does nothing.
+#
+# npm publishing uses trusted publishing (OIDC): no npm token is stored in the repository.
+# Set up once on npmjs.com: package Settings → Trusted Publisher → GitHub Actions,
+# organization "Soft2-Labs", repository "kdiag", workflow "ci.yml".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  commits:
+    name: Commit messages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check Conventional Commits
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A new branch has no "before" commit: check only the pushed commit.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then range="$HEAD -1"; else range="$BASE..$HEAD"; fi
+          pattern='^((feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._-]+\))?!?: .+|Merge .+|Revert ".+")$'
+          bad=$(git log --format='%s' $range | grep -Ev "$pattern" || true)
+          if [ -n "$bad" ]; then
+            echo "These commit messages don't follow Conventional Commits (type(scope): description):"
+            echo "$bad"
+            exit 1
+          fi
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Build the web page
+        run: npm ci --prefix site && npm run build --prefix site
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Build the Linux executable
+        run: |
+          bun scripts/compile.ts linux-x64
+          tar -xzf build/bin/kdiag-*-linux-x64.tar.gz -C build/bin
+          build/bin/kdiag-*-linux-x64/kdiag --version
+      - name: Build the diagnostics image
+        run: |
+          docker build -t kdiag:ci image
+          docker run --rm kdiag:ci sh -c 'kdiag-check tcp localhost 1; [ $? = 1 ] && for t in curl wget dig nslookup nc ping traceroute; do command -v $t >/dev/null || exit 1; done'
+
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  scan:
+    name: Security scan
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Trivy (dependencies, secrets, misconfigurations)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          skip-dirs: examples # manifests with deliberate problems, for trying kdiag
+          exit-code: '1'
+
+  release:
+    name: Release
+    needs: [commits, scan]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tags and GitHub releases
+      pull-requests: write # the release pull request
+      issues: write # labels on the release pull request
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          target-branch: main # not the repository's default branch, which can be changed
+
+  publish:
+    name: Publish to npm
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets npm verify this workflow (trusted publishing)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false # never cache dependencies in release builds
+      - run: npm ci
+      - run: npm publish # builds and tests again first (prepublishOnly)
+
+  image:
+    name: Image (ghcr.io)
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io/soft2-labs/kdiag
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Tags
+        id: tags
+        run: |
+          v=${TAG#v}
+          echo "list=ghcr.io/soft2-labs/kdiag:$v,ghcr.io/soft2-labs/kdiag:${v%.*},ghcr.io/soft2-labs/kdiag:latest" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: image
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Soft2-Labs/kdiag
+            org.opencontainers.image.description=Network tools for kdiag: curl, wget, dig, nc, ping and kdiag-check
+            org.opencontainers.image.licenses=Apache-2.0
+            org.opencontainers.image.version=${{ env.TAG }}
+
+  executables:
+    name: Executables (${{ matrix.os }})
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            targets: linux-x64 linux-arm64 windows-x64
+          - os: macos-latest # Bun signs macOS executables only when building on macOS
+            targets: darwin-arm64 darwin-x64
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write # attach the executables to the GitHub release
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: npm ci
+      - run: bun scripts/compile.ts ${{ matrix.targets }}
+      - name: Attach the executables to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: | # only the Windows target makes a .zip, so not every runner has one
+          shopt -s nullglob
+          gh release upload "$TAG" build/bin/*.tar.gz build/bin/*.zip build/bin/*.sha256 --clobber
+
+  krew:
+    name: Krew index
+    needs: [release, executables] # the manifest's checksums come from the attached executables
+    # Runs even when an executables job fails (e.g. no macOS runner): the manifest lists only the
+    # platforms whose archives are attached to the release.
+    if: ${{ !cancelled() && needs.release.outputs.created == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      KREW_INDEX_TOKEN: ${{ secrets.KREW_INDEX_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.KREW_INDEX_TOKEN != ''
+      - uses: actions/checkout@v7
+        if: env.KREW_INDEX_TOKEN != ''
+        with:
+          repository: Soft2-Labs/krew-index
+          token: ${{ env.KREW_INDEX_TOKEN }}
+          path: krew-index
+      - uses: actions/setup-node@v7
+        if: env.KREW_INDEX_TOKEN != ''
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Update the plugin manifest in Soft2-Labs/krew-index
+        if: env.KREW_INDEX_TOKEN != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern '*.sha256' --dir build/bin
+          node scripts/krew.ts "$TAG" build/bin > krew-index/plugins/kdiag.yaml
+          cd krew-index
+          git config user.name soft2labs
+          git config user.email dev@soft2.ai
+          git add plugins/kdiag.yaml
+          git diff --cached --quiet || { git commit -m "feat: kdiag $TAG" && git push; }
+
+  packages:
+    name: Linux packages
+    needs: release
+    if: needs.release.outputs.created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the packages to the GitHub release
+    outputs:
+      repositories: ${{ steps.repositories.outputs.built }}
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: npm ci
+      - name: Import the signing key
+        if: env.GPG_PRIVATE_KEY != ''
+        run: |
+          printf '%s\n' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/signing.asc"
+          gpg --batch --import "$RUNNER_TEMP/signing.asc"
+      - name: Build .deb and .rpm packages
+        run: |
+          if [ -n "$GPG_PRIVATE_KEY" ]; then export RPM_SIGNING_KEY="$RUNNER_TEMP/signing.asc" NFPM_RPM_PASSPHRASE="$GPG_PASSPHRASE"; fi
+          ./packaging/build.sh
+      - name: Attach the packages to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" build/packages/* --clobber
+      - name: Build the apt and rpm repositories
+        id: repositories
+        if: env.GPG_PRIVATE_KEY != ''
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils createrepo-c
+          ./packaging/repo.sh
+          echo "built=true" >> "$GITHUB_OUTPUT"
+      - name: Add the web page to the site
+        if: steps.repositories.outputs.built == 'true'
+        run: |
+          npm ci --prefix site && npm run build --prefix site
+          cp -r site/dist/. build/site/
+      - if: steps.repositories.outputs.built == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/site
+
+  repositories:
+    name: Package repositories (GitHub Pages)
+    needs: packages
+    if: needs.packages.outputs.repositories == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

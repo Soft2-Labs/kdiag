@@ -1,0 +1,88 @@
+<header class="top">
+  <a class="brand" href="./" aria-label="kdiag home">
+    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+      <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="9" cy="9" r="5.6" stroke="var(--accent)" />
+        <rect x="17.6" y="3.4" width="10.9" height="10.9" rx="2.2" stroke="currentColor" />
+        <path d="M3.4 28.6 L3.4 23 A5.6 5.6 0 0 1 14.6 23 L14.6 28.6 Z" stroke="currentColor" />
+        <path d="M18.2 18 V28.4 M23 18 V28.4 M27.8 18 V28.4" stroke="currentColor" stroke-width="2.6" />
+      </g>
+    </svg>
+    <span class="wordmark"><span class="accent">k</span>diag</span>
+  </a>
+  <nav class="links">
+    <a [href]="repo + '/releases'" class="version">v{{ version }}</a>
+    <a [href]="repo" class="github">
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+        />
+      </svg>
+      GitHub
+    </a>
+  </nav>
+</header>
+
+<main class="hero">
+  <p class="eyebrow">Kubernetes network diagnostics, in your terminal</p>
+  <h1>What can this pod reach? <span class="accent">Find out.</span></h1>
+  <p class="lead">{{ description }}</p>
+
+  <section class="install" aria-label="Install">
+    <div class="tabs" role="tablist">
+      @for (install of installs; track install.id) {
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="install === selected()"
+          [class.active]="install === selected()"
+          (click)="select(install)"
+        >
+          {{ install.label }}
+        </button>
+      }
+      <span class="note"
+        >{{ selected().note }}
+        @if (selected().link; as link) {
+          <a [href]="link.href">{{ link.text }}</a>
+        }
+      </span>
+    </div>
+    <div class="command">
+      <pre><code>@for (line of selected().command.split('\n'); track $index) {<span class="line"><span class="prompt" aria-hidden="true">$</span><span class="text">{{ line }}</span></span>}</code></pre>
+      <button type="button" class="copy" (click)="copy()" [attr.aria-label]="copied() ? 'Copied' : 'Copy command'">
+        {{ copied() ? 'Copied' : 'Copy' }}
+      </button>
+    </div>
+  </section>
+
+  <p class="then">
+    then run <code>kdiag &lt;part of a pod name&gt;</code> or <code>kubectl kdiag -n &lt;namespace&gt;</code>
+  </p>
+
+  <ul class="features">
+    @for (feature of features; track feature.title) {
+      <li>
+        <strong>{{ feature.title }}</strong>
+        <span>{{ feature.text }}</span>
+      </li>
+    }
+  </ul>
+</main>
+
+<footer class="bottom">
+  <span>Part of <a href="https://soft2.ai">k2ools</a> · Apache-2.0 · <a [href]="repo + '#readme'">Documentation</a> · <a href="https://www.npmjs.com/package/kdiag">npm</a></span>
+  <span class="credit">
+    by
+    <svg class="mark small" viewBox="0 0 32 32" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="9" cy="9" r="5.6" />
+        <rect x="17.6" y="3.4" width="10.9" height="10.9" rx="2.2" />
+        <path d="M3.4 28.6 L3.4 23 A5.6 5.6 0 0 1 14.6 23 L14.6 28.6 Z" />
+        <path d="M18.2 18 V28.4 M23 18 V28.4 M27.8 18 V28.4" stroke-width="2.6" />
+      </g>
+    </svg>
+    <span>Soft<span class="accent">2</span>Labs</span>
+  </span>
+</footer>

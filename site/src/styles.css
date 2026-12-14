@@ -1,0 +1,54 @@
+/* Soft2Agent umbrella brand: fonts and tokens (brand kit tokens.css, trimmed to the umbrella). */
+@font-face {
+  font-family: 'Outfit';
+  src: url('./fonts/outfit.woff2') format('woff2');
+  font-weight: 300 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('./fonts/geist-mono.woff2') format('woff2');
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --font-sans: 'Outfit', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --bg: oklch(0.926 0.01 80);
+  --bg-elev: oklch(0.944 0.008 82);
+  --border: oklch(0.84 0.012 75);
+  --hairline: oklch(0.875 0.011 76);
+  --text: oklch(0.37 0.004 260);
+  --text-muted: oklch(0.45 0.004 260);
+  --text-subtle: oklch(0.53 0.004 260);
+  --accent: oklch(0.51 0.125 32);
+  --accent-soft: oklch(0.51 0.125 32 / 0.12);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: oklch(0.27 0.01 70);
+    --bg-elev: oklch(0.3 0.011 70);
+    --border: oklch(0.4 0.012 70);
+    --hairline: oklch(0.36 0.012 70);
+    --text: oklch(0.88 0.012 78);
+    --text-muted: oklch(0.74 0.01 78);
+    --text-subtle: oklch(0.64 0.01 78);
+    --accent: oklch(0.64 0.12 35);
+    --accent-soft: oklch(0.64 0.12 35 / 0.18);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  letter-spacing: -0.005em;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--accent-soft); }

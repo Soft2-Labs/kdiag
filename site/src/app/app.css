@@ -1,0 +1,140 @@
+:host {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100svh;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.accent { color: var(--accent); }
+a { color: inherit; text-decoration: none; }
+
+/* Top bar */
+.top { display: flex; align-items: center; justify-content: space-between; padding: 20px 0; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.mark { width: 26px; height: 26px; }
+.mark.small { width: 15px; height: 15px; }
+.wordmark { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; }
+.links { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.links a { display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 8px; }
+.version { font-family: var(--font-mono); color: var(--text-subtle); }
+.version:hover { color: var(--text); }
+.github { border: 1px solid var(--border); background: var(--bg-elev); }
+.github:hover { border-color: var(--text-subtle); }
+.github svg { width: 16px; height: 16px; }
+
+/* Hero: centred in the remaining height */
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 48px 0 64px;
+}
+.eyebrow {
+  margin: 0 0 16px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+h1 {
+  margin: 0;
+  max-width: 14em;
+  font-size: clamp(32px, 6vw, 52px);
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.lead { max-width: 34em; margin: 18px 0 36px; font-size: 17px; line-height: 1.5; color: var(--text-muted); }
+
+/* Install box */
+.install {
+  width: 100%;
+  max-width: 640px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+.tabs { display: flex; align-items: center; gap: 2px; padding: 6px; border-bottom: 1px solid var(--hairline); }
+.tabs button {
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: 500 13px var(--font-mono);
+  color: var(--text-subtle);
+  cursor: pointer;
+}
+.tabs button:hover { color: var(--text); }
+.tabs button.active { background: var(--accent-soft); color: var(--accent); }
+.note { margin-left: auto; padding-right: 8px; font-size: 12px; color: var(--text-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+.command { position: relative; }
+pre { margin: 0; padding: 18px 92px 18px 20px; font: 14px/1.7 var(--font-mono); }
+/* Long commands wrap; continuation lines hang under the command, not the prompt. */
+.line { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; }
+.text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt { color: var(--accent); user-select: none; }
+.copy {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-width: 68px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  font: 500 12.5px var(--font-sans);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.copy:hover { color: var(--text); border-color: var(--text-subtle); }
+
+.then { margin: 18px 0 0; font-size: 14px; color: var(--text-subtle); }
+code { font-family: var(--font-mono); font-size: 0.92em; color: var(--text); }
+
+/* Features */
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 32px;
+  max-width: 880px;
+  margin: 64px 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.features li { display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 2px solid var(--hairline); }
+.features strong { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.features span { font-size: 14px; line-height: 1.5; color: var(--text-muted); }
+
+/* Footer */
+.bottom {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 0 28px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.bottom a:hover { color: var(--text); }
+.credit { display: flex; align-items: center; gap: 6px; }
+
+@media (max-width: 720px) {
+  .features { grid-template-columns: 1fr; gap: 20px; }
+  .note { display: none; }
+  /* The note is hidden, so the copy button moves up into the tab bar and the command gets the full width. */
+  .install { position: relative; }
+  .command { position: static; }
+  .copy { top: 6px; right: 6px; }
+  pre { padding-right: 20px; font-size: 13px; }
+  .bottom { flex-direction: column; }
+}

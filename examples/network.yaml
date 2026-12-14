@@ -1,0 +1,120 @@
+# A namespace with typical network problems to try kdiag on:
+#   kubectl apply -f examples/network.yaml
+#   kdiag -n kdiag-demo client       web works, db refuses (no endpoints), cache doesn't resolve its backend
+#   kdiag -n kdiag-demo locked       a NetworkPolicy drops all egress (needs a CNI that enforces policies)
+#   kdiag -n kdiag-strict app        the namespace enforces the "restricted" Pod Security Standard
+#   kdiag -n kdiag-demo              a standalone pod in the namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kdiag-demo
+---
+# A working web server and its Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: kdiag-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: web
+          image: busybox:1.36
+          command: [sh, -c, 'mkdir -p /www && echo ok > /www/index.html && httpd -f -p 8080 -h /www']
+          ports: [{ containerPort: 8080 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: kdiag-demo
+spec:
+  selector: { app: web }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+# A Service whose selector matches no pod: connections are refused.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: kdiag-demo
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432 }]
+---
+# An ExternalName Service pointing at a name that doesn't exist.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cache
+  namespace: kdiag-demo
+spec:
+  type: ExternalName
+  externalName: redis.internal.invalid
+---
+# A pod to diagnose from.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: client
+  namespace: kdiag-demo
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: [sleep, infinity]
+---
+# A pod whose egress is all dropped by a NetworkPolicy (DNS too).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: locked
+  namespace: kdiag-demo
+  labels: { app: locked }
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: [sleep, infinity]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: locked-deny-egress
+  namespace: kdiag-demo
+spec:
+  podSelector:
+    matchLabels: { app: locked }
+  policyTypes: [Egress]
+---
+# A namespace that enforces the "restricted" Pod Security Standard: kdiag retries with its settings.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kdiag-strict
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: app
+  namespace: kdiag-strict
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: [sleep, infinity]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: { drop: [ALL] }

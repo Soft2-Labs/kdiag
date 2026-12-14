@@ -1,0 +1,26 @@
+{
+  "name": "kdiag-site",
+  "private": true,
+  "description": "kdiag's web page: an Angular app prerendered to static files (SSG).",
+  "scripts": {
+    "start": "ng serve",
+    "build": "ng build && rm -f dist/index.csr.html dist/prerendered-routes.json"
+  },
+  "dependencies": {
+    "@angular/common": "^22.3.0",
+    "@angular/compiler": "^22.3.0",
+    "@angular/core": "^22.3.0",
+    "@angular/platform-browser": "^22.3.0",
+    "@angular/platform-server": "^22.3.0",
+    "@angular/ssr": "^22.3.1",
+    "rxjs": "~7.8.0",
+    "tslib": "^2.3.0"
+  },
+  "devDependencies": {
+    "@angular/build": "^22.3.1",
+    "@angular/cli": "^22.3.1",
+    "@angular/compiler-cli": "^22.3.0",
+    "@types/node": "^22.12.0",
+    "typescript": "~6.0.2"
+  }
+}

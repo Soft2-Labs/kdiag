@@ -1,0 +1,10 @@
+#!/bin/sh
+# Keeps the kdiag container running while kdiag is connected, then exits so the pod is left clean:
+# kdiag touches /tmp/kdiag-alive every 30 seconds and creates /tmp/kdiag-stop when it quits.
+# If kdiag goes away without saying so, the container exits after KDIAG_IDLE_TIMEOUT seconds.
+timeout=${KDIAG_IDLE_TIMEOUT:-120}
+touch /tmp/kdiag-alive
+while [ ! -e /tmp/kdiag-stop ]; do
+  [ $(($(date +%s) - $(stat -c %Y /tmp/kdiag-alive))) -gt "$timeout" ] && exit 0
+  sleep 2
+done
