@@ -18,6 +18,15 @@ interface Props {
 
 type Focus = 'terminal' | 'checks';
 
+/** Error lines split into rows of `width`, so none of the message is cut off. */
+function wrapErrors(lines: OutLine[], width: number): OutLine[] {
+  if (width < 10) return lines;
+  return lines.flatMap((l) => (l.kind === 'fail' && l.text.length > width ? (l.text.match(new RegExp(`.{1,${width}}`, 'g')) ?? []).map((text) => ({ ...l, text })) : [l]));
+}
+
+/** A name in a column of `width`, cut with … if longer, and always followed by a space. */
+const fit = (name: string, width: number) => (name.length < width ? name.padEnd(width) : `${name.slice(0, width - 2)}… `);
+
 /** Rows of command output the terminal panel keeps, however many checks there are. */
 const MIN_OUTPUT = 8;
 type Hint = [keys: string, what: string];
@@ -34,7 +43,7 @@ const OUT_COLORS: Record<OutLine['kind'], string | undefined> = { cmd: 'cyanBrig
 /** The diagnostics screen: connectivity checks on top, a terminal into the diagnostics container below. */
 export function Diag({ kube, mode, image, custom, onSession }: Props) {
   const { exit } = useApp();
-  const { rows } = useWindowSize();
+  const { rows, columns } = useWindowSize();
   const [session, setSession] = useState<Session>();
   const [failed, setFailed] = useState(false);
   const [checks, setChecks] = useState<Check[]>([]);
@@ -176,8 +185,9 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
   const selectedRow = checkLines.findIndex((r) => r.kind === 'check' && r.index === selected);
   const checksTop = focus === 'checks' ? Math.max(0, Math.min(selectedRow - Math.floor(visibleChecks / 2), checkLines.length - visibleChecks)) : 0;
   const hidden = checkLines.length - visibleChecks;
+  // Errors are wrapped to the panel's width (they say what to do); other lines are cut at its edge.
   const end = out.lines.length - scroll;
-  const shown = out.lines.slice(Math.max(0, end - outputHeight), end);
+  const shown = wrapErrors(out.lines.slice(Math.max(0, end - outputHeight), end), columns - 4).slice(-outputHeight);
   const nameWidth = Math.min(34, Math.max(8, ...checks.map((c) => c.name.length)) + 2);
   const counts = Object.values(results).reduce<Record<string, number>>((n, r) => ({ ...n, [r.state]: (n[r.state] ?? 0) + 1 }), {});
   const summary = checks.length ? [`${counts.ok ?? 0} ok`, counts.fail ? `${counts.fail} failing` : '', counts.unknown ? `${counts.unknown} unknown` : '', checking ? 'checking…' : ''].filter(Boolean).join(' · ') : '';
@@ -213,7 +223,7 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
             ) : (
               <Text key={i} wrap="truncate-end" inverse={focus === 'checks' && row.index === selected}>
                 {' '}
-                <Text color={ICONS[row.result.state][1]}>{ICONS[row.result.state][0]}</Text> {row.check.name.padEnd(nameWidth).slice(0, nameWidth)}
+                <Text color={ICONS[row.result.state][1]}>{ICONS[row.result.state][0]}</Text> {fit(row.check.name, nameWidth)}
                 <Text color={row.result.state === 'fail' ? 'red' : row.result.state === 'unknown' ? 'yellow' : undefined} dimColor={row.result.state === 'ok'}>
                   {row.result.detail}
                 </Text>

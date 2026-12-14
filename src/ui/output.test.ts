@@ -13,6 +13,10 @@ test('output chunks become lines, holding a partial line until it ends', () => {
   assert.deepEqual(out.lines.map((l) => [l.text, l.kind]), [['PING 1.1.1.1', 'out'], ['64 bytes from 1.1.1.1', 'out'], ['oops', 'err'], ['partial', 'out']]);
 });
 
+test('checkRows: no rows before the checks are known', () => {
+  assert.deepEqual(checkRows([], {}), []);
+});
+
 test('checkRows groups checks under headings, and says when a namespace has no Services', () => {
   const rows = checkRows([{ id: 'internet:x', group: 'internet', name: 'x', run: 'r' }], {});
   assert.deepEqual(rows.map((r) => (r.kind === 'group' ? r.title : r.check.name)), ['inside the namespace', 'no Services', 'internet', 'x']);

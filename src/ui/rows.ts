@@ -7,6 +7,7 @@ export type CheckRow = { kind: 'group'; title: string; first: boolean } | { kind
 /** The checks panel's rows: a heading per group, then its checks. */
 export function checkRows(checks: Check[], results: Record<string, Result>): CheckRow[] {
   const rows: CheckRow[] = [];
+  if (!checks.length) return rows;
   for (const group of GROUPS) {
     const inGroup = checks.map((check, index) => ({ check, index })).filter(({ check }) => check.group === group);
     if (!inGroup.length && group !== 'namespace') continue;
