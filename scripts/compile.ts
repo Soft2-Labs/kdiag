@@ -1,7 +1,8 @@
 // Build standalone executables (no Node.js needed):
 //   bun scripts/compile.ts [target...]     e.g. linux-x64 darwin-arm64 windows-x64
 // Output: build/bin/kdiag-<version>-<target>.tar.gz (.zip for Windows), each with a .sha256 file.
-// macOS executables must be built on macOS, where Bun signs them; unsigned ones don't run on Apple silicon.
+// macOS executables get an ad-hoc signature, without which Apple silicon doesn't run them: Bun adds it when it
+// builds on macOS, rcodesign (https://github.com/indygreg/apple-platform-rs) everywhere else.
 import { $ } from 'bun';
 import { mkdirSync, rmSync } from 'node:fs';
 import { define, failOn, noDevtools, realUndici, undiciRewrites, version } from './common.ts';
@@ -26,6 +27,7 @@ for (const target of targets) {
       plugins: [noDevtools, realUndici],
     }),
   );
+  if (target.startsWith('darwin') && process.platform !== 'darwin') await $`rcodesign sign ${dir}/${exe}`.quiet();
   // Without the real undici, connections ignore the kubeconfig's CA and client certificate.
   if (!undiciRewrites.count) throw new Error('no undici import of @kubernetes/client-node was redirected; see realUndici');
   await $`cp LICENSE README.md ${dir}/`;
