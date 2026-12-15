@@ -1,6 +1,6 @@
 {
   "name": "@soft2labs/kdiag",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Network diagnostics for Kubernetes pods: what a pod can reach inside its namespace, across the cluster and on the internet, with curl, dig, nc and ping at hand.",
   "keywords": [
     "kubernetes",
