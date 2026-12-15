@@ -27,7 +27,9 @@ for (const target of targets) {
       plugins: [noDevtools, realUndici],
     }),
   );
-  if (target.startsWith('darwin') && process.platform !== 'darwin') await $`rcodesign sign ${dir}/${exe}`.quiet();
+  if (target.startsWith('darwin') && process.platform !== 'darwin') {
+    await $`rcodesign sign --binary-identifier ${exe} ${dir}/${exe}`.quiet();
+  }
   // Without the real undici, connections ignore the kubeconfig's CA and client certificate.
   if (!undiciRewrites.count) throw new Error('no undici import of @kubernetes/client-node was redirected; see realUndici');
   await $`cp LICENSE README.md ${dir}/`;
