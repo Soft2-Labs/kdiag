@@ -112,6 +112,11 @@ requires. Everything works except ping, which needs the `NET_RAW` capability.
 | inside the namespace | TCP to every port of every Service (DNS included); DNS for ExternalName Services |
 | outside the namespace | the pod's DNS server, `kubernetes.default`, the Kubernetes API, and one Service in each of up to three other namespaces |
 | internet | DNS for example.com, ping 1.1.1.1, TCP to 1.1.1.1:443 (without DNS), HTTPS to example.com |
+| into this pod, from another pod | TCP to each port the pod's containers declare and each port a Service of the namespace sends to it, at the pod's address, from a temporary pod in the namespace (pod mode only; `--no-reverse` leaves them out) |
+
+The temporary pod for the checks into the pod starts next to the ephemeral container and is deleted
+when kdiag quits. If it can't start, for example without the permission to create pods, those checks
+show as unknown.
 
 Each check says why it fails, for example *refused: no endpoint or listener* or *DNS server failed
 (SERVFAIL)*. When a connection gets no answer, kdiag reads the NetworkPolicies on both ends: the ones
@@ -120,7 +125,7 @@ policies block the connection, or that they allow it and something else drops it
 
 ```
  ✖ api:80                   10.104.7.31:80 no answer in 3s: blocked by NetworkPolicy api-from-web
-     ↳ ingress to pod api-6d4f9c7b8-k2x7q: blocked, NetworkPolicy api-from-web selects it and doesn't allow traffic from pod client on port 8080/TCP
+     ↳ ingress to pod api-6d4f9c7b8-k2x7q: NetworkPolicy api-from-web selects it and doesn't let pod client in on port 8080/TCP
 ```
 
 Failed DNS lookups are checked the same way, against the cluster's DNS Service (`kube-system/kube-dns`).
@@ -186,7 +191,7 @@ pull from ghcr.io.
 
 | Mode | RBAC in the namespace |
 | --- | --- |
-| ephemeral container | `get` pods, `update` pods/ephemeralcontainers, `create` pods/exec |
+| ephemeral container | `get` pods, `update` pods/ephemeralcontainers, `create` pods/exec; for the checks into the pod, also those of a standalone pod |
 | standalone pod | `get`, `create`, `delete` pods, `create` pods/exec |
 
 Listing Services (here and in other namespaces) is optional; checks that need what you can't list are left out.

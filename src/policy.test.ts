@@ -43,7 +43,7 @@ test('verdict: a default deny blocks; a rule for the peer and port allows', () =
   const deny = policy('prod', 'deny-all', { podSelector: {}, policyTypes: ['Ingress', 'Egress'] });
   const blocked = verdict('ingress', [deny], db, web, port);
   assert.ok(!allowed(blocked));
-  assert.equal(describeVerdict(blocked, web, port), 'ingress to pod db-0: blocked, NetworkPolicy deny-all selects it and doesn\'t allow traffic from pod web-1 on port 5432/TCP');
+  assert.equal(describeVerdict(blocked, web, port), "ingress to pod db-0: NetworkPolicy deny-all selects it and doesn't let pod web-1 in on port 5432/TCP");
 
   const fromWeb = policy('prod', 'db-from-web', {
     podSelector: { matchLabels: { app: 'db' } },

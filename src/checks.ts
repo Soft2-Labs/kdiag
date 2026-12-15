@@ -4,12 +4,13 @@ import { join } from 'node:path';
 import type { V1Service } from '@kubernetes/client-node';
 import { parse } from 'yaml';
 
-export type Group = 'namespace' | 'cluster' | 'internet' | 'custom';
+export type Group = 'namespace' | 'cluster' | 'internet' | 'reverse' | 'custom';
 
 export const GROUP_TITLES: Record<Group, string> = {
   namespace: 'inside the namespace',
   cluster: 'outside the namespace',
   internet: 'internet',
+  reverse: 'into this pod, from another pod',
   custom: 'your checks',
 };
 
@@ -131,7 +132,8 @@ export function parseChecks(text: string, origin = 'checks'): Check[] {
     const where = `${origin}[${i}]`;
     if (typeof c.name !== 'string' || typeof c.run !== 'string') throw new Error(`${where}: "name" and "run" are required`);
     const group = (c.group ?? 'custom') as Group;
-    if (!(group in GROUP_TITLES)) throw new Error(`${where}: group must be one of ${Object.keys(GROUP_TITLES).join(', ')}`);
+    const groups = Object.keys(GROUP_TITLES).filter((g) => g !== 'reverse');
+    if (!groups.includes(group)) throw new Error(`${where}: group must be one of ${groups.join(', ')}`);
     return { id: `${group}:${c.name}`, group, name: c.name, run: c.run };
   });
 }

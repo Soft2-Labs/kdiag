@@ -1,11 +1,11 @@
 import { type Check, type Group, type Result, GROUP_TITLES } from '../checks.ts';
 
-const GROUPS: Group[] = ['namespace', 'cluster', 'internet', 'custom'];
+const GROUPS: Group[] = ['namespace', 'cluster', 'internet', 'reverse', 'custom'];
 
 export type CheckRow =
   | { kind: 'group'; title: string; first: boolean }
   | { kind: 'check'; check: Check; result: Result; index: number }
-  | { kind: 'why'; text: string; index: number };
+  | { kind: 'why'; text: string; index: number; /** A wrapped explanation's next row. */ more?: boolean };
 
 /** The checks panel's rows: a heading per group, then its checks, each followed by why it fails. */
 export function checkRows(checks: Check[], results: Record<string, Result>): CheckRow[] {

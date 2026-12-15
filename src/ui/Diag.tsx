@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput, useWindowSize } from 'ink';
 import { type Kube, errorMessage } from 'k2ools-commons';
-import { type Check, type Result, builtinChecks, runChecks } from '../checks.ts';
-import { Explainer } from '../explain.ts';
-import { type Mode, Session } from '../session.ts';
+import type { Check, Result } from '../checks.ts';
+import { Diagnosis } from '../diagnosis.ts';
+import type { Mode, Session } from '../session.ts';
 import { type LineState, editLine, emptyLine, submitLine } from './line.ts';
 import { type OutLine, OutputBuffer } from './output.ts';
 import { checkRows } from './rows.ts';
@@ -13,7 +13,8 @@ interface Props {
   mode: Mode;
   image: string;
   custom: Check[];
-  /** Told about the session once it runs, so it is stopped however kdiag exits. */
+  reverse: boolean;
+  /** Told about each session once it runs, so it is stopped however kdiag exits. */
   onSession: (session: Session) => void;
 }
 
@@ -42,10 +43,11 @@ const ICONS: Record<Result['state'], [string, string]> = {
 const OUT_COLORS: Record<OutLine['kind'], string | undefined> = { cmd: 'cyanBright', out: undefined, err: 'yellow', note: 'gray', fail: 'red' };
 
 /** The diagnostics screen: connectivity checks on top, a terminal into the diagnostics container below. */
-export function Diag({ kube, mode, image, custom, onSession }: Props) {
+export function Diag({ kube, mode, image, custom, reverse, onSession }: Props) {
   const { exit } = useApp();
   const { rows, columns } = useWindowSize();
-  const [session, setSession] = useState<Session>();
+  const [diagnosis, setDiagnosis] = useState<Diagnosis>();
+  const session = diagnosis?.session;
   const [failed, setFailed] = useState(false);
   const [checks, setChecks] = useState<Check[]>([]);
   const [results, setResults] = useState<Record<string, Result>>({});
@@ -64,25 +66,21 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
   useEffect(() => {
     let cancelled = false;
     out.add(`kdiag uses ${image}`, 'note');
-    Session.start(kube, mode, image, (text) => {
+    const progress = (text: string) => {
       if (out.lines.at(-1)?.text === text) return;
       out.add(text, 'note');
       redraw();
-    })
-      .then(async (s) => {
-        onSession(s);
-        if (cancelled) return s.stop();
-        setSession(s);
+    };
+    Diagnosis.start(kube, mode, { image, custom, reverse, progress, onSession })
+      .then(async (d) => {
+        if (cancelled) return void d.stop();
+        const s = d.session;
+        setDiagnosis(d);
         const where = s.kind === 'ephemeral' ? `ephemeral container ${s.container} in pod ${s.pod}` : `pod ${s.pod}`;
         out.add(`ready: ${where}${s.restricted ? ' (restricted Pod Security: no ping)' : ''}`, 'note');
         out.add('type a command (curl, dig, nc, ping, wget, …) and press enter; ctrl+c stops it', 'note');
-        const [local, others] = await Promise.all([
-          kube.core.listNamespacedService({ namespace }).then((l) => l.items, () => []),
-          kube.core.listServiceForAllNamespaces().then((l) => l.items, () => []),
-        ]);
-        const all = [...builtinChecks(namespace, local, others), ...custom];
-        setChecks(all);
-        void check(s, all);
+        setChecks(d.checks);
+        void check(d);
       })
       .catch((err) => {
         out.add(errorMessage(err), 'fail');
@@ -95,16 +93,9 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
     };
   }, []);
 
-  async function check(s: Session, list: Check[]) {
+  async function check(d: Diagnosis) {
     setChecking(true);
-    setResults(Object.fromEntries(list.map((c) => [c.id, { state: 'waiting', detail: '' }])));
-    const explainer = new Explainer(kube, { namespace: s.namespace, name: s.pod });
-    await runChecks(
-      list,
-      (command, output, signal) => s.run(command, output, signal),
-      (id, result) => setResults((r) => ({ ...r, [id]: result })),
-      { explain: (c, r) => explainer.explain(c, r) },
-    );
+    await d.run((id, result) => setResults((r) => ({ ...r, [id]: result })));
     setChecking(false);
   }
 
@@ -141,7 +132,7 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
     if (key.ctrl && input === 'c') return running ? running.abort() : exit();
     if (key.ctrl && input === 'd') return exit();
     if (failed || !session) return key.escape || input === 'q' ? exit() : undefined;
-    if (key.ctrl && input === 'r') return void (checking || check(session, checks));
+    if (key.ctrl && input === 'r') return void (checking || check(diagnosis!));
     if (key.ctrl && input === 'l') {
       out.clear();
       return redraw();
@@ -151,7 +142,7 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
     if (focus === 'checks') {
       if (key.upArrow) return setSelected(Math.max(0, selected - 1));
       if (key.downArrow) return setSelected(Math.min(checks.length - 1, selected + 1));
-      if (input === 'r') return void (checking || check(session, checks));
+      if (input === 'r') return void (checking || check(diagnosis!));
       if (input === 'q' || key.escape) return exit();
       if (key.return && checks[selected]) {
         setLine({ ...emptyLine(line.history), text: checks[selected]!.run, cursor: checks[selected]!.run.length });
@@ -179,7 +170,11 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
   });
 
   // Layout: header (3 rows), checks panel, terminal panel, keys (1 row).
-  const checkLines = checkRows(checks, results);
+  // Explanations wrap at the panel's edge (borders, padding and their indent take 9 columns).
+  const whyWidth = Math.max(20, columns - 9);
+  const checkLines = checkRows(checks, results).flatMap((r) =>
+    r.kind === 'why' && r.text.length > whyWidth ? (r.text.match(new RegExp(`.{1,${whyWidth}}(\\s|$)|.{1,${whyWidth}}`, 'g')) ?? []).map((text, i) => ({ ...r, text: text.trimEnd(), more: i > 0 })) : [r],
+  );
   // The checks get the room they need, as long as the terminal keeps at least MIN_OUTPUT rows.
   const checksHeight = Math.max(1, Math.min(checkLines.length || 1, Math.max(Math.floor((rows - 4) / 2) - 2, rows - 4 - 2 - 3 - MIN_OUTPUT)));
   const clipped = checkLines.length > checksHeight;
@@ -225,7 +220,7 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
               </Text>
             ) : row.kind === 'why' ? (
               <Text key={i} wrap="truncate-end" dimColor>
-                {'     ↳ '}{row.text}
+                {row.more ? '       ' : '     ↳ '}{row.text}
               </Text>
             ) : (
               <Text key={i} wrap="truncate-end" inverse={focus === 'checks' && row.index === selected}>

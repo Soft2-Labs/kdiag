@@ -116,7 +116,7 @@ export class Explainer {
     try {
       const ends = await this.endpoints(to);
       if (to.service && !ends.some((e) => e.ready)) return await this.noEndpoints(to, ends, result);
-      if (refused) return await this.notListening(ends, result);
+      if (refused) return await this.notListening(ends, result, !!to.service);
       return await this.dropped(ends, result);
     } catch (err) {
       return { ...result, why: [`can't tell why: ${errorMessage(err)}`] };
@@ -153,15 +153,15 @@ export class Explainer {
   }
 
   /** Refused although there are ready endpoints: nothing listens on the port in the pod. */
-  private async notListening(ends: Endpoint[], result: Result): Promise<Result> {
+  private async notListening(ends: Endpoint[], result: Result, service: boolean): Promise<Result> {
     const end = ends.find((e) => e.ready && e.pod) ?? ends.find((e) => e.ready);
     if (!end) return result;
     if (!end.pod) return withDetail(result, `nothing listens on ${end.ip}:${end.port}`, []);
     const { pod } = await this.pod(end.pod.namespace, end.pod.name);
     const declared = [...new Set((pod.spec?.containers ?? []).flatMap((c) => c.ports ?? []).filter((p) => (p.protocol ?? 'TCP') === end.protocol).map((p) => p.containerPort))];
-    const why = [`pod ${end.pod.name} is ready, but nothing listens on its port ${end.port}/${end.protocol}`];
-    if (declared.length && !declared.includes(end.port)) why.push(`its containers declare port${declared.length > 1 ? 's' : ''} ${declared.join(', ')}: is the Service's targetPort right?`);
-    return withDetail(result, `nothing listens on port ${end.port} in the pods`, why);
+    const why = [service ? `pod ${end.pod.name} is ready, but nothing listens on its port ${end.port}/${end.protocol}` : `nothing listens on port ${end.port}/${end.protocol} in pod ${end.pod.name}`];
+    if (service && declared.length && !declared.includes(end.port)) why.push(`its containers declare port${declared.length > 1 ? 's' : ''} ${declared.join(', ')}: is the Service's targetPort right?`);
+    return withDetail(result, `nothing listens on port ${end.port} in the pod${service ? 's' : ''}`, why);
   }
 
   /** No answer: what the NetworkPolicies of the pods at both ends decide. */

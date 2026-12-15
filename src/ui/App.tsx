@@ -13,13 +13,14 @@ interface Props {
   namespace: string;
   image: string;
   custom: Check[];
+  reverse: boolean;
   onSession: (session: Session) => void;
 }
 
 /** Pick a pod when the query matched several, then diagnose from it (or from a standalone pod). */
-export function App({ kube, query, targets, namespace, image, custom, onSession }: Props) {
+export function App({ kube, query, targets, namespace, image, custom, reverse, onSession }: Props) {
   const [target, setTarget] = useState(targets.length === 1 ? targets[0] : undefined);
   if (query && !target) return <Picker tool="kdiag" targets={targets} query={query} context={kube.context} onPick={setTarget} />;
   const mode: Mode = target ? { kind: 'ephemeral', target } : { kind: 'standalone', namespace };
-  return <Diag kube={kube} mode={mode} image={image} custom={custom} onSession={onSession} />;
+  return <Diag kube={kube} mode={mode} image={image} custom={custom} reverse={reverse} onSession={onSession} />;
 }

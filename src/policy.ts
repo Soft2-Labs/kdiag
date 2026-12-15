@@ -111,11 +111,11 @@ export function verdict(direction: Verdict['direction'], policies: V1NetworkPoli
   return { direction, pod, selecting: selecting.map((p) => p.metadata!.name!), allowedBy: selecting.find(allows)?.metadata?.name };
 }
 
-/** One line about a verdict of policies selecting the pod, e.g. "egress from pod web-1: blocked, NetworkPolicy deny-all selects it and …". */
+/** One line about a verdict of policies selecting the pod, e.g. "egress from pod web-1: NetworkPolicy deny-all selects it and doesn't let it reach …". */
 export function describeVerdict(v: Verdict, other: Peer, port: Port): string {
   const side = v.direction === 'egress' ? `egress from ${v.pod.label}` : `ingress to ${v.pod.label}`;
   if (v.allowedBy) return `${side}: allowed by NetworkPolicy ${v.allowedBy}`;
   const names = v.selecting.join(', ');
-  const what = `${v.direction === 'egress' ? 'to' : 'from'} ${other.label}${v.direction === 'egress' ? ` port ${port.port}/${port.protocol}` : ` on port ${port.port}/${port.protocol}`}`;
-  return `${side}: blocked, ${v.selecting.length > 1 ? `NetworkPolicies ${names} select it; none allows` : `NetworkPolicy ${names} selects it and doesn't allow`} traffic ${what}`;
+  const what = v.direction === 'egress' ? `it reach ${other.label} port ${port.port}/${port.protocol}` : `${other.label} in on port ${port.port}/${port.protocol}`;
+  return `${side}: ${v.selecting.length > 1 ? `NetworkPolicies ${names} select it; none lets` : `NetworkPolicy ${names} selects it and doesn't let`} ${what}`;
 }

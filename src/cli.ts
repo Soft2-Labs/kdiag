@@ -23,7 +23,8 @@ Usage
   Without -n every namespace is searched. Several matches open a picker.
 
   kdiag checks DNS and TCP to the namespace's Services, the cluster's DNS, the Kubernetes API
-  and Services in other namespaces, and DNS, ping, TCP and HTTPS to the internet. Then type
+  and Services in other namespaces, and DNS, ping, TCP and HTTPS to the internet. From a pod,
+  it also checks from a temporary pod that the pod's ports can be reached. Then type
   commands (curl, dig, nslookup, nc, ping, wget, traceroute, …) to run in the container.
 
 Examples
@@ -37,6 +38,7 @@ Flags
       --kubeconfig <path>  kubeconfig file (default: $KUBECONFIG, then ~/.kube/config)
       --image <image>      diagnostics image (default: ${IMAGE}:<kdiag version>)
       --checks <dir>       extra checks (*.yaml); can be repeated
+      --no-reverse         don't check from a temporary pod that the pod's ports can be reached
   -h, --help               show this help
   -v, --version            show the version
 
@@ -46,7 +48,7 @@ Your own checks also go in ~/.config/kdiag/checks/*.yaml:
 
 const { completeWithin, completion } = completer({
   name: 'kdiag',
-  flags: ['--namespace', '--context', '--kubeconfig', '--image', '--checks', '--help', '--version'],
+  flags: ['--namespace', '--context', '--kubeconfig', '--image', '--checks', '--no-reverse', '--help', '--version'],
   kinds: ['deploy/', 'sts/'],
 });
 
@@ -74,6 +76,7 @@ async function main() {
       kubeconfig: { type: 'string' },
       image: { type: 'string' },
       checks: { type: 'string', multiple: true, default: [] },
+      'no-reverse': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
     },
@@ -102,7 +105,7 @@ async function main() {
   for (const signal of ['SIGTERM', 'SIGHUP'] as const) process.on(signal, () => void stopAll().finally(() => process.exit(1)));
   process.env.NODE_ENV ??= 'production';
   const [{ createElement }, { render }, { App }] = await Promise.all([import('react'), import('ink'), import('./ui/App.tsx')]);
-  const props = { kube, query, targets, namespace, image, custom, onSession: (s: Session) => void sessions.add(s) };
+  const props = { kube, query, targets, namespace, image, custom, reverse: !values['no-reverse'], onSession: (s: Session) => void sessions.add(s) };
   const app = render(createElement(App, props), { alternateScreen: true, exitOnCtrlC: false });
   await app.waitUntilExit();
   if (sessions.size) {
