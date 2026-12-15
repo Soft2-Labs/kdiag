@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/Soft2-Labs/kdiag/compare/v0.2.0...v0.2.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* build and sign the macOS executables on Linux ([4692418](https://github.com/Soft2-Labs/kdiag/commit/4692418bb8fac1faf2ddfe4a311feb0241cef0aa))
+
 ## [0.2.0](https://github.com/Soft2-Labs/kdiag/compare/v0.1.0...v0.2.0) (2026-12-15)
 
 
