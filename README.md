@@ -91,6 +91,7 @@ Or download a standalone executable for Linux, macOS or Windows from the
 kdiag api                  # from the pod whose name contains "api", in any namespace
 kdiag -n prod deploy/web   # from a pod of deployment web
 kdiag -n prod              # from a temporary pod in namespace prod
+kdiag --once -n prod web   # print the checks and exit: 0 if none fails, 1 if one does
 ```
 
 | | |
@@ -165,6 +166,37 @@ kdiag-check tcp <host> <port>          open a TCP connection
 kdiag-check http [curl options] <url>  any HTTP answer counts; shows the status
 kdiag-check ping <host>                ICMP echo
 ```
+
+### In scripts and CI
+
+`--once` runs the checks without the screen, prints them and exits; `-o json` prints them as JSON
+(and implies `--once`). Progress goes to stderr, only when it is a terminal.
+
+```sh
+kdiag --once -n prod deploy/web
+kdiag -o json -n prod deploy/web | jq '.checks[] | select(.state == "fail")'
+```
+
+```
+kdiag from pod kdiag-demo/web-d6dd4f578-hx6dz · ctx kdiag-np
+inside the namespace
+ ✖ db:5432                  10.101.252.149:5432 refused: no pod behind the Service
+     ↳ no pod matches Service db's selector app=postgres
+ ✔ web:80                   10.100.156.141:80 open <10ms
+…
+
+NOK  11 ok · 1 failing
+```
+
+| Exit status | |
+| --- | --- |
+| 0 | OK: no check fails (checks that can't tell, such as ping without `NET_RAW`, don't count) |
+| 1 | NOK: at least one check fails |
+| 2 | kdiag couldn't run the checks: no such pod, several matches (there is no picker), no permission, … With `-o json` the error is also printed as `{"ok": false, "error": "…"}` |
+
+The JSON has `context`, `namespace`, `from` (`kind` and `pod`), `ok`, `summary` (`ok`, `fail`,
+`unknown` counts) and `checks`, each with `group`, `name`, `run`, `state` (`ok`, `fail` or `unknown`),
+`detail` and, when it fails, `why`.
 
 ### Keys
 

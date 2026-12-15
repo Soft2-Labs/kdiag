@@ -135,12 +135,13 @@ export class Explainer {
     if (ends.length) {
       const pods = [...new Set(ends.map((e) => e.pod?.name ?? e.label))];
       const first = ends.find((e) => e.pod)?.pod;
-      const reason = first ? notReadyReason((await this.pod(first.namespace, first.name)).pod) : undefined;
+      const found = first && (await this.pod(first.namespace, first.name));
+      const reason = found && notReadyReason(found.pod);
       return withDetail(result, 'no ready endpoint', [
         pods.length === 1
           ? `${service}'s only endpoint isn't ready: ${pods[0]}`
           : `${service} has ${pods.length} endpoints, none ready: ${pods.slice(0, 3).join(', ')}${pods.length > 3 ? ', …' : ''}`,
-        ...(reason && first ? [`pod ${first.name}: ${reason}`] : []),
+        ...(reason && found ? [`${found.peer.label}: ${reason}`] : []),
       ]);
     }
     if (!selector) return withDetail(result, 'no endpoints', [`${service} has no selector and no endpoints: they are managed by hand or by another controller`]);
@@ -157,9 +158,9 @@ export class Explainer {
     const end = ends.find((e) => e.ready && e.pod) ?? ends.find((e) => e.ready);
     if (!end) return result;
     if (!end.pod) return withDetail(result, `nothing listens on ${end.ip}:${end.port}`, []);
-    const { pod } = await this.pod(end.pod.namespace, end.pod.name);
+    const { pod, peer } = await this.pod(end.pod.namespace, end.pod.name);
     const declared = [...new Set((pod.spec?.containers ?? []).flatMap((c) => c.ports ?? []).filter((p) => (p.protocol ?? 'TCP') === end.protocol).map((p) => p.containerPort))];
-    const why = [service ? `pod ${end.pod.name} is ready, but nothing listens on its port ${end.port}/${end.protocol}` : `nothing listens on port ${end.port}/${end.protocol} in pod ${end.pod.name}`];
+    const why = [service ? `${peer.label} is ready, but nothing listens on its port ${end.port}/${end.protocol}` : `nothing listens on port ${end.port}/${end.protocol} in ${peer.label}`];
     if (service && declared.length && !declared.includes(end.port)) why.push(`its containers declare port${declared.length > 1 ? 's' : ''} ${declared.join(', ')}: is the Service's targetPort right?`);
     return withDetail(result, `nothing listens on port ${end.port} in the pod${service ? 's' : ''}`, why);
   }
