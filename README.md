@@ -125,6 +125,20 @@ policies block the connection, or that they allow it and something else drops it
 
 Failed DNS lookups are checked the same way, against the cluster's DNS Service (`kube-system/kube-dns`).
 
+For a Service, kdiag reads its EndpointSlices, to tell a Service with nothing behind it from one whose
+pods don't listen:
+
+```
+ ✖ db:5432                  10.101.252.149:5432 refused: no pod behind the Service
+     ↳ no pod matches Service db's selector app=postgres
+ ✖ slow:80                  10.107.12.57:80 refused: no ready endpoint
+     ↳ Service slow's only endpoint isn't ready: pod slow-7bf58bd5f6-2vr6g
+     ↳ pod slow-7bf58bd5f6-2vr6g: container slow runs but isn't ready: its readiness probe fails
+ ✖ admin:9090               10.103.219.38:9090 refused: nothing listens on port 9090 in the pods
+     ↳ pod web-d6dd4f578-hx6dz is ready, but nothing listens on its port 9090/TCP
+     ↳ its containers declare port 8080: is the Service's targetPort right?
+```
+
 Add your own in `~/.config/kdiag/checks/*.yaml`, or in a directory passed with `--checks`:
 
 ```yaml
@@ -182,7 +196,8 @@ those permissions the explanations are left out.
 ## Try it
 
 [`examples/network.yaml`](examples/network.yaml) creates namespaces with a working Service, a Service
-without endpoints, an ExternalName that doesn't resolve, a pod whose egress a NetworkPolicy drops, and
+without endpoints, one whose pod is never ready, one on a port nothing listens on, an API that a
+NetworkPolicy closes to all but web, an ExternalName that doesn't resolve, a pod whose egress a NetworkPolicy drops, and
 a namespace that enforces the restricted Pod Security Standard:
 
 ```sh

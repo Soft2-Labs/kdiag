@@ -18,6 +18,8 @@ export interface Endpoint {
 const DROPPED = /no answer|timed out|timeout/i;
 /** kdiag-check's and curl's words for a failed name lookup. */
 const DNS_FAILED = /^DNS:|DNS server|resolve host|Resolving timed out/;
+/** kdiag-check's and curl's words for a refused connection. */
+const REFUSED = /refused: no endpoint or listener|Connection refused|Couldn't connect to server/;
 /** Ready endpoints whose policies are read: a blocked one is reported, else the first. */
 const MAX_ENDPOINTS = 3;
 
@@ -108,17 +110,63 @@ export class Explainer {
     // A check that fails looking up a name never got to its destination: the DNS server is the one to explain.
     const to = DNS_FAILED.test(result.detail) ? DNS : check.to;
     if (!to) return result;
+    const dropped = DROPPED.test(result.detail);
+    const refused = !dropped && REFUSED.test(result.detail);
+    if (!refused && !dropped) return result;
     try {
-      if (DROPPED.test(result.detail)) return await this.dropped(to, result);
+      const ends = await this.endpoints(to);
+      if (to.service && !ends.some((e) => e.ready)) return await this.noEndpoints(to, ends, result);
+      if (refused) return await this.notListening(ends, result);
+      return await this.dropped(ends, result);
     } catch (err) {
       return { ...result, why: [`can't tell why: ${errorMessage(err)}`] };
     }
     return result;
   }
 
+  /** A Service without a ready endpoint: no pod matches it, or none of them is ready, and why. */
+  private async noEndpoints(dest: Dest, ends: Endpoint[], result: Result): Promise<Result> {
+    const { namespace, name } = dest.service!;
+    const svc = await this.once(`service/${namespace}/${name}`, () => this.kube.core.readNamespacedService({ namespace, name }));
+    const service = namespace === this.source.namespace ? `Service ${name}` : `Service ${namespace}/${name}`;
+    const selector = Object.entries(svc.spec?.selector ?? {})
+      .map(([k, v]) => `${k}=${v}`)
+      .join(',');
+    if (ends.length) {
+      const pods = [...new Set(ends.map((e) => e.pod?.name ?? e.label))];
+      const first = ends.find((e) => e.pod)?.pod;
+      const reason = first ? notReadyReason((await this.pod(first.namespace, first.name)).pod) : undefined;
+      return withDetail(result, 'no ready endpoint', [
+        pods.length === 1
+          ? `${service}'s only endpoint isn't ready: ${pods[0]}`
+          : `${service} has ${pods.length} endpoints, none ready: ${pods.slice(0, 3).join(', ')}${pods.length > 3 ? ', …' : ''}`,
+        ...(reason && first ? [`pod ${first.name}: ${reason}`] : []),
+      ]);
+    }
+    if (!selector) return withDetail(result, 'no endpoints', [`${service} has no selector and no endpoints: they are managed by hand or by another controller`]);
+    const pods = (await this.kube.core.listNamespacedPod({ namespace, labelSelector: selector })).items;
+    if (!pods.length) return withDetail(result, 'no pod behind the Service', [`no pod matches ${service}'s selector ${selector}`]);
+    const target = svc.spec?.ports?.find((p) => p.port === dest.port)?.targetPort;
+    const hasPort = (pod: V1Pod) => typeof target !== 'string' || pod.spec?.containers.some((c) => c.ports?.some((p) => p.name === target));
+    if (!pods.some(hasPort)) return withDetail(result, `no pod has port "${target}"`, [`${pods.length} pod${pods.length > 1 ? 's match' : ' matches'} ${selector}, but no container declares a port named "${target}", the Service's targetPort`]);
+    return withDetail(result, 'no endpoint', [`${pods.length} pod${pods.length > 1 ? 's match' : ' matches'} ${selector} but none is an endpoint: ${pods.slice(0, 3).map((p) => `${p.metadata!.name} (${p.status?.phase ?? 'unknown'})`).join(', ')}`]);
+  }
+
+  /** Refused although there are ready endpoints: nothing listens on the port in the pod. */
+  private async notListening(ends: Endpoint[], result: Result): Promise<Result> {
+    const end = ends.find((e) => e.ready && e.pod) ?? ends.find((e) => e.ready);
+    if (!end) return result;
+    if (!end.pod) return withDetail(result, `nothing listens on ${end.ip}:${end.port}`, []);
+    const { pod } = await this.pod(end.pod.namespace, end.pod.name);
+    const declared = [...new Set((pod.spec?.containers ?? []).flatMap((c) => c.ports ?? []).filter((p) => (p.protocol ?? 'TCP') === end.protocol).map((p) => p.containerPort))];
+    const why = [`pod ${end.pod.name} is ready, but nothing listens on its port ${end.port}/${end.protocol}`];
+    if (declared.length && !declared.includes(end.port)) why.push(`its containers declare port${declared.length > 1 ? 's' : ''} ${declared.join(', ')}: is the Service's targetPort right?`);
+    return withDetail(result, `nothing listens on port ${end.port} in the pods`, why);
+  }
+
   /** No answer: what the NetworkPolicies of the pods at both ends decide. */
-  private async dropped(dest: Dest, result: Result): Promise<Result> {
-    const ready = (await this.endpoints(dest)).filter((e) => e.ready).slice(0, MAX_ENDPOINTS);
+  private async dropped(ends: Endpoint[], result: Result): Promise<Result> {
+    const ready = ends.filter((e) => e.ready).slice(0, MAX_ENDPOINTS);
     if (!ready.length) return result;
     const { peer: source } = await this.pod(this.source.namespace, this.source.name);
     let chosen: string[] = [];
@@ -135,10 +183,27 @@ export class Explainer {
       if (!chosen.length || blocked.length) chosen = why;
       if (blocked.length) break;
     }
-    const base = result.detail.replace(/:? *dropped \(NetworkPolicy, firewall\?\)$/, '');
-    const detail = blocked.length
-      ? `${base}: blocked by NetworkPolic${blocked.length > 1 ? 'ies' : 'y'} ${[...new Set(blocked)].join(', ')}`
-      : `${base}: NetworkPolicies allow it, so it is dropped elsewhere (firewall?)`;
-    return { ...result, detail, why: chosen };
+    const unique = [...new Set(blocked)];
+    return withDetail(result, unique.length ? `blocked by NetworkPolic${unique.length > 1 ? 'ies' : 'y'} ${unique.join(', ')}` : 'NetworkPolicies allow it, so it is dropped elsewhere (firewall?)', chosen);
   }
+}
+
+/** The result with kdiag-check's guess ("no endpoint or listener", "dropped (…)") replaced by what kdiag found. */
+function withDetail(result: Result, found: string, why: string[]): Result {
+  const base = result.detail.replace(/:? *(dropped \(NetworkPolicy, firewall\?\)|no endpoint or listener)$/, '');
+  return { ...result, detail: `${base}: ${found}`, why };
+}
+
+/** Why a pod isn't ready: a container waiting or not ready, or the pod's own condition. */
+export function notReadyReason(pod: V1Pod): string | undefined {
+  if (pod.metadata?.deletionTimestamp) return 'terminating';
+  const statuses = pod.status?.containerStatuses ?? [];
+  for (const s of statuses) {
+    const waiting = s.state?.waiting;
+    if (waiting?.reason) return `container ${s.name} is waiting: ${waiting.reason}${waiting.message ? ` (${waiting.message})` : ''}`;
+    if (s.state?.terminated) return `container ${s.name} terminated: ${s.state.terminated.reason ?? `exit ${s.state.terminated.exitCode}`}`;
+    if (!s.ready) return `container ${s.name} runs but isn't ready: its readiness probe fails${s.restartCount ? ` (${s.restartCount} restarts)` : ''}`;
+  }
+  const condition = pod.status?.conditions?.find((c) => c.status === 'False' && c.message);
+  return condition ? `${condition.type}: ${condition.message}` : pod.status?.phase;
 }
