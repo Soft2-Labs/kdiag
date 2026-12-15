@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Box, Text, useApp, useInput, useWindowSize } from 'ink';
 import { type Kube, errorMessage } from 'k2ools-commons';
 import { type Check, type Result, builtinChecks, runChecks } from '../checks.ts';
+import { Explainer } from '../explain.ts';
 import { type Mode, Session } from '../session.ts';
 import { type LineState, editLine, emptyLine, submitLine } from './line.ts';
 import { type OutLine, OutputBuffer } from './output.ts';
@@ -97,10 +98,12 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
   async function check(s: Session, list: Check[]) {
     setChecking(true);
     setResults(Object.fromEntries(list.map((c) => [c.id, { state: 'waiting', detail: '' }])));
+    const explainer = new Explainer(kube, { namespace: s.namespace, name: s.pod });
     await runChecks(
       list,
       (command, output, signal) => s.run(command, output, signal),
       (id, result) => setResults((r) => ({ ...r, [id]: result })),
+      { explain: (c, r) => explainer.explain(c, r) },
     );
     setChecking(false);
   }
@@ -219,6 +222,10 @@ export function Diag({ kube, mode, image, custom, onSession }: Props) {
               <Text key={i} bold color="cyanBright" wrap="truncate-end">
                 {row.title}
                 {row.first && summary ? <Text dimColor color="white">{`  ${summary}`}</Text> : ''}
+              </Text>
+            ) : row.kind === 'why' ? (
+              <Text key={i} wrap="truncate-end" dimColor>
+                {'     ↳ '}{row.text}
               </Text>
             ) : (
               <Text key={i} wrap="truncate-end" inverse={focus === 'checks' && row.index === selected}>

@@ -113,8 +113,17 @@ requires. Everything works except ping, which needs the `NET_RAW` capability.
 | outside the namespace | the pod's DNS server, `kubernetes.default`, the Kubernetes API, and one Service in each of up to three other namespaces |
 | internet | DNS for example.com, ping 1.1.1.1, TCP to 1.1.1.1:443 (without DNS), HTTPS to example.com |
 
-Each check says why it fails, for example *refused: no endpoint or listener*,
-*no answer in 3s: dropped (NetworkPolicy, firewall?)* or *DNS server failed (SERVFAIL)*.
+Each check says why it fails, for example *refused: no endpoint or listener* or *DNS server failed
+(SERVFAIL)*. When a connection gets no answer, kdiag reads the NetworkPolicies on both ends: the ones
+that select the pod for egress, and the ones that select the receiving pod for ingress. It says which
+policies block the connection, or that they allow it and something else drops it:
+
+```
+ ✖ api:80                   10.104.7.31:80 no answer in 3s: blocked by NetworkPolicy api-from-web
+     ↳ ingress to pod api-6d4f9c7b8-k2x7q: blocked, NetworkPolicy api-from-web selects it and doesn't allow traffic from pod client on port 8080/TCP
+```
+
+Failed DNS lookups are checked the same way, against the cluster's DNS Service (`kube-system/kube-dns`).
 
 Add your own in `~/.config/kdiag/checks/*.yaml`, or in a directory passed with `--checks`:
 
@@ -167,6 +176,8 @@ pull from ghcr.io.
 | standalone pod | `get`, `create`, `delete` pods, `create` pods/exec |
 
 Listing Services (here and in other namespaces) is optional; checks that need what you can't list are left out.
+To explain failures, kdiag also reads Services, EndpointSlices, NetworkPolicies, pods and namespaces; without
+those permissions the explanations are left out.
 
 ## Try it
 

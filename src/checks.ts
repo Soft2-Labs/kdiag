@@ -13,12 +13,25 @@ export const GROUP_TITLES: Record<Group, string> = {
   custom: 'your checks',
 };
 
+/** Where a check connects to, so a failure can be explained; `port` is the Service's port for a Service. */
+export interface Dest {
+  service?: { namespace: string; name: string };
+  pod?: { namespace: string; name: string };
+  ip?: string;
+  port: number;
+  protocol?: 'TCP' | 'UDP';
+}
+
+/** Name lookups go to the cluster's DNS Service. */
+export const DNS: Dest = { service: { namespace: 'kube-system', name: 'kube-dns' }, port: 53, protocol: 'UDP' };
+
 /** One connectivity check: a shell command run in the diagnostics container. */
 export interface Check {
   id: string;
   group: Group;
   name: string;
   run: string;
+  to?: Dest;
 }
 
 /** ok: exit 0; fail: any other exit; unknown: exit 2 (kdiag-check can't tell, e.g. ping not permitted). */
@@ -27,6 +40,8 @@ export type State = 'waiting' | 'running' | 'ok' | 'fail' | 'unknown';
 export interface Result {
   state: State;
   detail: string;
+  /** Why it fails, from what the cluster says: a line per reason. */
+  why?: string[];
 }
 
 /** Services checked inside the namespace, at most; a busy namespace would otherwise drown the screen. */
@@ -45,30 +60,29 @@ const tcpPorts = (svc: V1Service) => (svc.spec?.ports ?? []).filter((p) => (p.pr
  */
 export function builtinChecks(namespace: string, services: V1Service[], others: V1Service[]): Check[] {
   const checks: Check[] = [];
-  const add = (group: Group, name: string, run: string) => checks.push({ id: `${group}:${name}`, group, name, run });
+  const add = (group: Group, name: string, run: string, to?: Dest) => checks.push({ id: `${group}:${name}`, group, name, run, ...(to ? { to } : {}) });
 
   const local = [...services].sort((a, b) => a.metadata!.name!.localeCompare(b.metadata!.name!));
   for (const svc of local) {
     const name = svc.metadata!.name!;
-    if (svc.spec?.type === 'ExternalName') add('namespace', name, `kdiag-check dns ${name}`);
-    else if (!tcpPorts(svc).length) add('namespace', name, `kdiag-check dns ${name}`);
+    if (svc.spec?.type === 'ExternalName' || !tcpPorts(svc).length) add('namespace', name, `kdiag-check dns ${name}`, DNS);
     for (const port of svc.spec?.type === 'ExternalName' ? [] : tcpPorts(svc)) {
-      add('namespace', `${name}:${port.port}`, `kdiag-check tcp ${name} ${port.port}`);
+      add('namespace', `${name}:${port.port}`, `kdiag-check tcp ${name} ${port.port}`, { service: { namespace, name }, port: port.port });
     }
   }
   checks.splice(MAX_NAMESPACE_PORTS);
 
-  add('cluster', 'cluster DNS server', 'kdiag-check resolver');
-  add('cluster', 'DNS kubernetes.default', 'kdiag-check dns kubernetes.default.svc');
-  add('cluster', 'Kubernetes API', 'kdiag-check http -k https://kubernetes.default.svc/version');
+  add('cluster', 'cluster DNS server', 'kdiag-check resolver', DNS);
+  add('cluster', 'DNS kubernetes.default', 'kdiag-check dns kubernetes.default.svc', DNS);
+  add('cluster', 'Kubernetes API', 'kdiag-check http -k https://kubernetes.default.svc/version', { service: { namespace: 'default', name: 'kubernetes' }, port: 443 });
   for (const svc of pickOthers(others, namespace)) {
     const [ns, name, port] = [svc.metadata!.namespace!, svc.metadata!.name!, tcpPorts(svc)[0]!.port];
-    add('cluster', `${ns}/${name}:${port}`, `kdiag-check tcp ${name}.${ns}.svc ${port}`);
+    add('cluster', `${ns}/${name}:${port}`, `kdiag-check tcp ${name}.${ns}.svc ${port}`, { service: { namespace: ns, name }, port });
   }
 
-  add('internet', `DNS ${INTERNET.name}`, `kdiag-check dns ${INTERNET.name}`);
+  add('internet', `DNS ${INTERNET.name}`, `kdiag-check dns ${INTERNET.name}`, DNS);
   add('internet', `ping ${INTERNET.ip}`, `kdiag-check ping ${INTERNET.ip}`);
-  add('internet', `TCP ${INTERNET.ip}:443`, `kdiag-check tcp ${INTERNET.ip} 443`);
+  add('internet', `TCP ${INTERNET.ip}:443`, `kdiag-check tcp ${INTERNET.ip} 443`, { ip: INTERNET.ip, port: 443 });
   add('internet', `HTTPS ${INTERNET.name}`, `kdiag-check http https://${INTERNET.name}`);
   return checks;
 }
@@ -122,12 +136,12 @@ export function parseChecks(text: string, origin = 'checks'): Check[] {
   });
 }
 
-/** Run checks a few at a time, reporting each result as it comes. */
+/** Run checks a few at a time, reporting each result as it comes; `explain` may add why a check fails. */
 export async function runChecks(
   checks: Check[],
   run: (command: string, output: (text: string) => void, signal: AbortSignal) => Promise<number>,
   report: (id: string, result: Result) => void,
-  { concurrency = 6, timeoutMs = 15_000 } = {},
+  { concurrency = 6, timeoutMs = 15_000, explain = async (_c: Check, r: Result) => r } = {},
 ): Promise<void> {
   const queue = [...checks];
   const worker = async () => {
@@ -138,7 +152,8 @@ export async function runChecks(
       const timer = setTimeout(() => abort.abort(), timeoutMs);
       try {
         const code = await run(check.run, (text) => (output += text), abort.signal);
-        report(check.id, abort.signal.aborted ? { state: 'fail', detail: `no result in ${timeoutMs / 1000}s` } : interpret(code, output));
+        const result: Result = abort.signal.aborted ? { state: 'fail', detail: `no result in ${timeoutMs / 1000}s` } : interpret(code, output);
+        report(check.id, await explain(check, result).catch(() => result));
       } catch (err) {
         report(check.id, { state: 'fail', detail: (err as Error).message });
       } finally {
