@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0](https://github.com/Soft2-Labs/kdiag/compare/v0.1.0...v0.2.0) (2026-12-15)
+
+
+### Features
+
+* add --once and -o json for scripts and CI ([d89560a](https://github.com/Soft2-Labs/kdiag/commit/d89560ad739384691747fad00ca0bf378b43be2b))
+* check that other pods can reach the pod's ports ([37bba6a](https://github.com/Soft2-Labs/kdiag/commit/37bba6a00b65185e80289ca0fced30fea6ba9c62))
+* say which NetworkPolicies drop a connection ([3ca9f2d](https://github.com/Soft2-Labs/kdiag/commit/3ca9f2d0e35d51222f012275c3fbe576f92769f3))
+* tell a Service without ready endpoints from one nothing listens on ([4075c03](https://github.com/Soft2-Labs/kdiag/commit/4075c03e05e917b44d9ef1cd9c9164f6ea7a823a))
+
+
+### Bug Fixes
+
+* show the whole error when the diagnostics container can't start ([e2fa0b5](https://github.com/Soft2-Labs/kdiag/commit/e2fa0b5a70e0273163fd211e6d74cf4752eb1d1e))
+
 ## 0.1.0 (2026-12-14)
 
 
