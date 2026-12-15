@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/Soft2-Labs/kdiag/compare/v0.2.1...v0.2.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **site:** add a link-preview image ([e277b93](https://github.com/Soft2-Labs/kdiag/commit/e277b93a4de1f4c792c4603cb5f04ab8eb88ecea))
+
 ## [0.2.1](https://github.com/Soft2-Labs/kdiag/compare/v0.2.0...v0.2.1) (2026-12-15)
 
 
